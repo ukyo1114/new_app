@@ -1,0 +1,285 @@
+Project werewolf {
+  database_type: "PostgreSQL"
+  note: "人狼ゲームアプリケーション用データベース設計。全テーブルのIDはUUIDを使用し、PostgreSQL標準のgen_random_uuid()関数で自動生成。本番環境ではuuid-ossp拡張のuuid_generate_v4()も利用可能。"
+}
+
+// 役職の列挙型定義
+Enum role_enum {
+  villager    // 村人
+  seer        // 占い師
+  medium      // 霊媒師
+  hunter      // 狩人
+  freemason   // 共有者
+  werewolf    // 人狼
+  madman      // 狂人
+  fanatic     // 狂信者
+  fox         // 妖狐
+  immoralist  // 背徳者
+  spectator   // 観戦者
+}
+
+// メッセージタイプの列挙型定義
+Enum message_type_enum {
+  normal     // 通常
+  werewolf   // 人狼
+  spectator  // 観戦
+  freemason  // 共有者
+  system     // システム
+}
+
+// ゲーム結果の列挙型定義
+Enum game_result_enum {
+  running            // 進行中
+  villagersWin       // 村人勝利
+  werewolvesWin      // 人狼勝利
+  foxesWin           // 妖狐勝利
+  villageAbandoned   // 廃村
+}
+
+// 人狼ゲームアプリケーション データベース設計
+// 作成日: 2025年8月11日
+// 作成者: 開発チーム
+// 概要: オンライン人狼ゲームのためのPostgreSQLデータベース設計
+// 特徴: UUID主キー、適切なインデックス、外部キー制約、JSONB対応
+
+// ユーザーテーブル
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'ユーザーID']
+  username varchar(50) [not null, unique, note: 'ユーザー名']
+  is_guest boolean [not null, default: true, note: 'ゲストユーザーフラグ']
+  email varchar(255) [unique, note: 'メールアドレス（ゲストの場合はnull）']
+  password_hash varchar(255) [note: 'パスワードハッシュ（ゲストの場合はnull）']
+  avatar_url varchar(500) [note: 'アバター画像URL']
+  bio text [note: '自己紹介文']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  updated_at timestamp [default: `now()`, note: '更新日時']
+  
+  indexes {
+    (email)
+    (username)
+    (is_guest)
+  }
+}
+
+// チャンネルテーブル
+Table channels {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'チャンネルID']
+  name varchar(100) [not null, unique, note: 'チャンネル名']
+  description text [note: 'チャンネル説明']
+  password_enabled boolean [not null, default: false, note: 'パスワードオンオフ']
+  password_hash varchar(255) [note: 'パスワードハッシュ（パスワード有効時のみ）']
+  admin_user_id uuid [ref: > users.id, not null, note: '管理者ユーザーID']
+  guest_forbidden boolean [not null, default: false, note: 'ゲスト参加不可フラグ']
+  max_players int [not null, default: 15, note: 'ゲームプレイヤー数設定（5-20）']
+  deleted_at timestamp [note: 'ソフトデリート日時']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  updated_at timestamp [default: `now()`, note: '更新日時']
+  
+  indexes {
+    (name)
+    (admin_user_id)
+    (deleted_at)
+    (guest_forbidden)
+  }
+}
+
+// チャンネル参加者テーブル
+Table channel_participants {
+  channel_id uuid [not null, ref: > channels.id]
+  user_id uuid [not null, ref: > users.id]
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (channel_id, user_id) [pk]
+  }
+}
+
+// チャンネルブロックユーザーテーブル
+Table channel_blocked_users {
+  channel_id uuid [not null, ref: > channels.id]
+  user_id uuid [not null, ref: > users.id]
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (channel_id, user_id) [pk]
+    (user_id)
+  }
+}
+
+// ゲームテーブル
+Table games {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'ゲームID']
+  channel_id uuid [ref: > channels.id, not null, note: 'チャンネルID']
+  name varchar(100) [not null, note: 'ゲーム名']
+  max_players int [not null, note: '最大プレイヤー数（5-15人）']
+  password_hash varchar(255) [note: 'パスワードハッシュ（任意）']
+  status game_result_enum [not null, default: 'running', note: 'ゲーム状態']
+  current_phase varchar(20) [note: '現在のフェーズ: day, night']
+  day_count int [default: 1, note: '現在の日数']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  started_at timestamp [note: '開始日時']
+  finished_at timestamp [note: '終了日時']
+  
+  indexes {
+    (channel_id)
+    (status)
+    (created_at)
+  }
+}
+
+// ゲーム参加者テーブル
+Table game_players {
+  id uuid [pk, default: `gen_random_uuid()`, note: '参加者ID']
+  game_id uuid [ref: > games.id, note: 'ゲームID']
+  user_id uuid [ref: > users.id, note: 'ユーザーID']
+  role role_enum [not null, note: '役職']
+  is_alive boolean [default: true, note: '生存フラグ']
+  is_host boolean [default: false, note: 'ホストフラグ']
+  joined_at timestamp [default: `now()`, note: '参加日時']
+  left_at timestamp [note: '退出日時']
+  
+  indexes {
+    (game_id, user_id)
+    (game_id, role)
+    (game_id, is_alive)
+  }
+}
+
+// ゲーム履歴テーブル
+Table game_history {
+  id uuid [pk, default: `gen_random_uuid()`, note: '履歴ID']
+  game_id uuid [ref: > games.id, note: 'ゲームID']
+  user_id uuid [ref: > users.id, note: 'ユーザーID']
+  role role_enum [not null, note: '役職']
+  result varchar(20) [not null, note: '結果: win, lose']
+  survived_days int [note: '生存日数']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  
+  indexes {
+    (game_id)
+    (user_id)
+    (result)
+  }
+}
+
+// チャンネルメッセージテーブル
+Table channel_messages {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'メッセージID']
+  channel_id uuid [ref: > channels.id, not null, note: 'チャンネルID']
+  user_id uuid [ref: > users.id, note: 'ユーザーID']
+  message_type message_type_enum [not null, note: 'メッセージタイプ']
+  content text [not null, note: 'メッセージ内容']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  
+  indexes {
+    (channel_id, created_at)
+    (channel_id, message_type)
+    (user_id)
+  }
+}
+
+// ゲームメッセージテーブル
+Table game_messages {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'メッセージID']
+  game_id uuid [ref: > games.id, not null, note: 'ゲームID']
+  user_id uuid [ref: > users.id, note: 'ユーザーID']
+  message_type message_type_enum [not null, note: 'メッセージタイプ']
+  content text [not null, note: 'メッセージ内容']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  
+  indexes {
+    (game_id, created_at)
+    (game_id, message_type)
+    (user_id)
+  }
+}
+
+// 投票テーブル
+Table votes {
+  id uuid [pk, default: `gen_random_uuid()`, note: '投票ID']
+  game_id uuid [ref: > games.id, note: 'ゲームID']
+  voter_id uuid [ref: > users.id, note: '投票者ID']
+  target_id uuid [ref: > users.id, note: '投票対象者ID']
+  vote_type varchar(20) [not null, note: '投票タイプ: execution, werewolf_attack, seer_divination, medium_spirit, knight_protection']
+  phase varchar(20) [not null, note: 'フェーズ: day, night']
+  day_number int [not null, note: '日数']
+  created_at timestamp [default: `now()`, note: '投票日時']
+  
+  indexes {
+    (game_id, phase, day_number)
+    (voter_id, game_id, phase, day_number)
+    (target_id)
+  }
+}
+
+// ゲームアクション履歴テーブル
+Table game_actions {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'アクションID']
+  game_id uuid [ref: > games.id, note: 'ゲームID']
+  user_id uuid [ref: > users.id, note: 'ユーザーID']
+  action_type varchar(50) [not null, note: 'アクションタイプ']
+  target_id uuid [ref: > users.id, note: '対象者ID']
+  action_data jsonb [note: 'アクション詳細データ']
+  phase varchar(20) [not null, note: 'フェーズ']
+  day_number int [not null, note: '日数']
+  created_at timestamp [default: `now()`, note: '実行日時']
+  
+  indexes {
+    (game_id, phase, day_number)
+    (user_id, game_id)
+    (action_type)
+  }
+}
+
+// セッションテーブル（Redis代替として実装）
+Table user_sessions {
+  id uuid [pk, default: `gen_random_uuid()`, note: 'セッションID']
+  user_id uuid [ref: > users.id, note: 'ユーザーID']
+  session_token varchar(255) [not null, unique, note: 'セッショントークン（JWT等）']
+  expires_at timestamp [not null, note: 'セッション有効期限']
+  created_at timestamp [default: `now()`, note: '作成日時']
+  
+  indexes {
+    (user_id)
+    (session_token)
+    (expires_at)
+  }
+}
+
+// ユーザー役職別戦績テーブル
+Table user_role_stats {
+  user_id uuid [not null, ref: > users.id, note: 'ユーザーID']
+  role role_enum [not null, note: '役職']
+  total_games int [not null, default: 0, note: '総ゲーム参加回数']
+  victories int [not null, default: 0, note: '勝利回数']
+  
+  indexes {
+    (user_id, role) [pk]
+    (role, victories)
+  }
+}
+
+// テーブル間のリレーション定義
+// 外部キー制約により、データ整合性を保証
+Ref: channels.admin_user_id > users.id
+Ref: channel_participants.channel_id > channels.id
+Ref: channel_participants.user_id > users.id
+Ref: channel_blocked_users.channel_id > channels.id
+Ref: channel_blocked_users.user_id > users.id
+Ref: games.channel_id > channels.id
+Ref: game_players.game_id > games.id
+Ref: game_players.user_id > users.id
+Ref: game_history.game_id > games.id
+Ref: game_history.user_id > users.id
+Ref: channel_messages.channel_id > channels.id
+Ref: channel_messages.user_id > users.id
+Ref: game_messages.game_id > games.id
+Ref: game_messages.user_id > users.id
+Ref: votes.game_id > games.id
+Ref: votes.voter_id > users.id
+Ref: votes.target_id > users.id
+Ref: game_actions.game_id > games.id
+Ref: game_actions.user_id > users.id
+Ref: game_actions.target_id > users.id
+Ref: user_sessions.user_id > users.id
+Ref: user_role_stats.user_id > users.id
