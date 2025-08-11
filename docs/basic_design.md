@@ -50,32 +50,65 @@
 
 ## 3. データベース設計
 
+### 3.0 設計の特徴
+- **UUID主キー**: PostgreSQL標準の`gen_random_uuid()`関数を使用
+- **レーティングシステム**: Eloレーティング方式によるユーザー実力の数値化
+- **チャンネルシステム**: 複数のチャンネルでゲームを管理
+- **メッセージシステム**: チャンネルとゲームで分離されたメッセージ管理
+- **返信機能**: メッセージへの返信をサポート（`parent_message_id`）
+- **役職別戦績**: 各ユーザーの役職別の戦績を追跡
+- **複合主キー**: 関連テーブルでの適切な複合主キーの使用
+
 ### 3.1 ER図
 ```
 ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│   ユーザー     │    │    ゲーム      │    │   ゲーム履歴   │
+│   ユーザー     │    │    チャンネル    │    │    ゲーム      │
 ├─────────────┤    ├─────────────┤    ├─────────────┤
-│ id (PK)    │    │ id (PK)    │    │ id (PK)    │
-│ username   │    │ name       │    │ game_id    │
-│ email      │    │ max_players│    │ user_id    │
-│ password   │    │ status     │    │ role       │
-│ avatar     │    │ created_at │    │ result     │
-│ created_at │    │ started_at │    │ created_at │
-└─────────────┘    └─────────────┘    └─────────────┘
-       │                   │                   │
-       │                   │                   │
-       └───────────────────┼───────────────────┘
-                           │
-                           ▼
-                   ┌─────────────┐
-                   │  ゲーム参加者  │
-                   ├─────────────┤
-                   │ id (PK)    │
-                   │ game_id    │
-                   │ user_id    │
-                   │ role       │
-                   │ is_alive   │
-                   └─────────────┘
+│ id (UUID)  │    │ id (UUID)  │    │ id (UUID)  │
+│ username   │    │ name       │    │ channel_id │
+│ email      │    │ description│    │ player_count│
+│ rating     │    │ admin_user │    │ status     │
+│ games_played│   │ player_count│   │ created_at │
+│ wins       │    │ created_at │    │ finished_at│
+│ created_at │    │ updated_at │    └─────────────┘
+│ updated_at │    └─────────────┘           │
+└─────────────┘           │                 │
+       │                 │                 │
+       │                 ▼                 │
+       │         ┌─────────────┐           │
+       │         │ チャンネル参加者 │           │
+       │         ├─────────────┤           │
+       │         │ channel_id │           │
+       │         │ user_id    │           │
+       │         │ created_at │           │
+       │         └─────────────┘           │
+       │                 │                 │
+       └─────────────────┼─────────────────┘
+                         │                 │
+                         ▼                 ▼
+                 ┌─────────────┐    ┌─────────────┐
+                 │  ゲーム参加者  │    │ 役職別戦績   │
+                 ├─────────────┤    ├─────────────┤
+                 │ game_id    │    │ user_id    │
+                 │ user_id    │    │ role       │
+                 │ role       │    │ total_games│
+                 │ is_playing │    │ victories  │
+                 │ joined_at  │    └─────────────┘
+                 └─────────────┘
+                         │
+                         ▼
+                 ┌─────────────┐    ┌─────────────┐
+                 │ チャンネル    │    │  ゲーム      │
+                 │ メッセージ    │    │ メッセージ    │
+                 ├─────────────┤    ├─────────────┤
+                 │ id (UUID)  │    │ id (UUID)  │
+                 │ channel_id │    │ game_id    │
+                 │ user_id    │    │ user_id    │
+                 │ parent_msg │    │ parent_msg │
+                 │ type       │    │ type       │
+                 │ content    │    │ content    │
+                 │ created_at │    │ created_at │
+                 └─────────────┘    └─────────────┘
 ```
 
 ### 3.2 テーブル定義
@@ -83,60 +116,96 @@
 #### 3.2.1 ユーザーテーブル (users)
 | カラム名 | データ型 | 制約 | 説明 |
 |---------|---------|------|------|
-| id | BIGINT | PRIMARY KEY, AUTO_INCREMENT | ユーザーID |
+| id | UUID | PRIMARY KEY, gen_random_uuid() | ユーザーID |
 | username | VARCHAR(50) | NOT NULL, UNIQUE | ユーザー名 |
-| email | VARCHAR(255) | NOT NULL, UNIQUE | メールアドレス |
-| password | VARCHAR(255) | NOT NULL | ハッシュ化されたパスワード |
-| avatar | VARCHAR(255) | NULL | アバター画像URL |
+| is_guest | BOOLEAN | NOT NULL, DEFAULT true | ゲストユーザーフラグ |
+| email | VARCHAR(255) | UNIQUE | メールアドレス（ゲストの場合はnull） |
+| password_hash | VARCHAR(255) | NULL | ハッシュ化されたパスワード（ゲストの場合はnull） |
+| avatar_url | VARCHAR(500) | NULL | アバター画像URL |
 | bio | TEXT | NULL | 自己紹介 |
-| total_games | INT | DEFAULT 0 | 総ゲーム参加回数 |
-| wins | INT | DEFAULT 0 | 勝利回数 |
-| created_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | 作成日時 |
-| updated_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP | 更新日時 |
+| rating | INT | NOT NULL, DEFAULT 1000 | Eloレーティング（1000基準） |
+| games_played | INT | NOT NULL, DEFAULT 0 | 総ゲーム参加回数 |
+| wins | INT | NOT NULL, DEFAULT 0 | 総勝利回数 |
+| created_at | TIMESTAMP | DEFAULT now() | 作成日時 |
+| updated_at | TIMESTAMP | DEFAULT now() | 更新日時 |
 
-#### 3.2.2 ゲームテーブル (games)
+#### 3.2.2 チャンネルテーブル (channels)
 | カラム名 | データ型 | 制約 | 説明 |
 |---------|---------|------|------|
-| id | BIGINT | PRIMARY KEY, AUTO_INCREMENT | ゲームID |
-| name | VARCHAR(100) | NOT NULL | ゲーム名 |
-| max_players | INT | NOT NULL | 最大プレイヤー数 |
-| current_players | INT | DEFAULT 0 | 現在のプレイヤー数 |
-| status | ENUM('waiting', 'playing', 'finished') | DEFAULT 'waiting' | ゲーム状態 |
-| password | VARCHAR(255) | NULL | ルームパスワード |
-| is_public | BOOLEAN | DEFAULT true | 公開フラグ |
-| created_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | 作成日時 |
-| started_at | TIMESTAMP | NULL | 開始日時 |
+| id | UUID | PRIMARY KEY, gen_random_uuid() | チャンネルID |
+| name | VARCHAR(100) | NOT NULL, UNIQUE | チャンネル名 |
+| description | TEXT | NULL | チャンネル説明 |
+| password_enabled | BOOLEAN | NOT NULL, DEFAULT false | パスワードオンオフ |
+| password_hash | VARCHAR(255) | NULL | パスワードハッシュ（パスワード有効時のみ） |
+| admin_user_id | UUID | NOT NULL, FOREIGN KEY | 管理者ユーザーID |
+| guest_forbidden | BOOLEAN | NOT NULL, DEFAULT false | ゲスト参加不可フラグ |
+| player_count | INT | NOT NULL, DEFAULT 15 | 設定されたプレイヤー数（5-20人） |
+| deleted_at | TIMESTAMP | NULL | ソフトデリート日時 |
+| created_at | TIMESTAMP | DEFAULT now() | 作成日時 |
+| updated_at | TIMESTAMP | DEFAULT now() | 更新日時 |
+
+#### 3.2.3 ゲームテーブル (games)
+| カラム名 | データ型 | 制約 | 説明 |
+|---------|---------|------|------|
+| id | UUID | PRIMARY KEY, gen_random_uuid() | ゲームID |
+| channel_id | UUID | NOT NULL, FOREIGN KEY | チャンネルID |
+| player_count | INT | NOT NULL | 設定されたプレイヤー数（5-15人） |
+| status | game_result_enum | NOT NULL, DEFAULT 'running' | ゲーム状態 |
+| created_at | TIMESTAMP | DEFAULT now() | 作成日時 |
 | finished_at | TIMESTAMP | NULL | 終了日時 |
 
-#### 3.2.3 ゲーム参加者テーブル (game_players)
+#### 3.2.4 ゲーム参加者テーブル (game_players)
 | カラム名 | データ型 | 制約 | 説明 |
 |---------|---------|------|------|
-| id | BIGINT | PRIMARY KEY, AUTO_INCREMENT | 参加者ID |
-| game_id | BIGINT | NOT NULL, FOREIGN KEY | ゲームID |
-| user_id | BIGINT | NOT NULL, FOREIGN KEY | ユーザーID |
-| role | ENUM('werewolf', 'villager', 'seer', 'medium', 'knight') | NOT NULL | 役職 |
-| is_alive | BOOLEAN | DEFAULT true | 生存フラグ |
-| joined_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | 参加日時 |
+| game_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | ゲームID |
+| user_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | ユーザーID |
+| role | role_enum | NOT NULL | 役職（村人、占い師、霊媒師、狩人、共有者、人狼、狂人、狂信者、妖狐、背徳者、観戦者） |
+| is_playing | BOOLEAN | DEFAULT false | プレイ中フラグ |
+| joined_at | TIMESTAMP | DEFAULT now() | 参加日時 |
 
-#### 3.2.4 ゲーム履歴テーブル (game_history)
+#### 3.2.5 チャンネル参加者テーブル (channel_participants)
 | カラム名 | データ型 | 制約 | 説明 |
 |---------|---------|------|------|
-| id | BIGINT | PRIMARY KEY, AUTO_INCREMENT | 履歴ID |
-| game_id | BIGINT | NOT NULL, FOREIGN KEY | ゲームID |
-| user_id | BIGINT | NOT NULL, FOREIGN KEY | ユーザーID |
-| role | ENUM('werewolf', 'villager', 'seer', 'medium', 'knight') | NOT NULL | 役職 |
-| result | ENUM('win', 'lose') | NOT NULL | 結果 |
-| created_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | 作成日時 |
+| channel_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | チャンネルID |
+| user_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | ユーザーID |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT now() | 参加日時 |
 
-#### 3.2.5 チャットメッセージテーブル (chat_messages)
+#### 3.2.6 チャンネルブロックユーザーテーブル (channel_blocked_users)
 | カラム名 | データ型 | 制約 | 説明 |
 |---------|---------|------|------|
-| id | BIGINT | PRIMARY KEY, AUTO_INCREMENT | メッセージID |
-| game_id | BIGINT | NOT NULL, FOREIGN KEY | ゲームID |
-| user_id | BIGINT | NOT NULL, FOREIGN KEY | ユーザーID |
-| message | TEXT | NOT NULL | メッセージ内容 |
-| type | ENUM('public', 'werewolf', 'villager') | DEFAULT 'public' | チャットタイプ |
-| created_at | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | 作成日時 |
+| channel_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | チャンネルID |
+| user_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | ユーザーID |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT now() | ブロック日時 |
+
+#### 3.2.7 チャンネルメッセージテーブル (channel_messages)
+| カラム名 | データ型 | 制約 | 説明 |
+|---------|---------|------|------|
+| id | UUID | PRIMARY KEY, gen_random_uuid() | メッセージID |
+| channel_id | UUID | NOT NULL, FOREIGN KEY | チャンネルID |
+| user_id | UUID | FOREIGN KEY | ユーザーID |
+| parent_message_id | UUID | FOREIGN KEY | 返信先メッセージID（返信先がない場合はnull） |
+| message_type | message_type_enum | NOT NULL | メッセージタイプ（通常、人狼、観戦、共有者、システム） |
+| content | TEXT | NOT NULL | メッセージ内容 |
+| created_at | TIMESTAMP | DEFAULT now() | 作成日時 |
+
+#### 3.2.8 ゲームメッセージテーブル (game_messages)
+| カラム名 | データ型 | 制約 | 説明 |
+|---------|---------|------|------|
+| id | UUID | PRIMARY KEY, gen_random_uuid() | メッセージID |
+| game_id | UUID | NOT NULL, FOREIGN KEY | ゲームID |
+| user_id | UUID | FOREIGN KEY | ユーザーID |
+| parent_message_id | UUID | FOREIGN KEY | 返信先メッセージID（返信先がない場合はnull） |
+| message_type | message_type_enum | NOT NULL | メッセージタイプ（通常、人狼、観戦、共有者、システム） |
+| content | TEXT | NOT NULL | メッセージ内容 |
+| created_at | TIMESTAMP | DEFAULT now() | 作成日時 |
+
+#### 3.2.9 ユーザー役職別戦績テーブル (user_role_stats)
+| カラム名 | データ型 | 制約 | 説明 |
+|---------|---------|------|------|
+| user_id | UUID | NOT NULL, FOREIGN KEY, COMPOSITE PK | ユーザーID |
+| role | role_enum | NOT NULL, COMPOSITE PK | 役職 |
+| total_games | INT | NOT NULL, DEFAULT 0 | 総ゲーム参加回数 |
+| victories | INT | NOT NULL, DEFAULT 0 | 勝利回数 |
 
 ## 4. フロントエンド設計
 

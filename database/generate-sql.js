@@ -8,6 +8,9 @@
  *
  * 必要なパッケージ:
  * npm install @dbml/cli
+ *
+ * 注意: このスクリプトは人狼ゲームアプリケーション用のスキーマを生成します。
+ * レーティングシステムを含む完全なデータベース構造が生成されます。
  */
 
 const { execSync } = require('child_process');
@@ -42,6 +45,11 @@ try {
 
   console.log('\n🎉 SQL DDLの生成が完了しました！');
   console.log(`📁 ファイル: ${SQL_FILE}`);
+  console.log('\n📊 生成されたスキーマには以下が含まれます:');
+  console.log('   - ユーザー管理（レーティングシステム含む）');
+  console.log('   - チャンネル・ゲーム管理');
+  console.log('   - メッセージシステム');
+  console.log('   - 役職別戦績管理');
   console.log('\n次のコマンドでPostgreSQLに適用できます:');
   console.log(`psql -d your_database_name -f ${SQL_FILE}`);
 } catch (error) {
