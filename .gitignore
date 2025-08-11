@@ -12,12 +12,56 @@ out/
 *.jar
 *.war
 
+# Spring Boot specific
+*.class
+*.log
+*.ctxt
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Spring Boot Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Spring Boot Gradle
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
 # Environment files
 .env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
+application-local.properties
+application-local.yml
+application-dev.properties
+application-dev.yml
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# PostgreSQL
+*.sql
+!database/schema.dbml
+!database/generate-sql.js
+
+# Redis
+dump.rdb
+*.rdb
+*.aof
 
 # IDE files
 .vscode/
@@ -25,6 +69,9 @@ out/
 *.swp
 *.swo
 *~
+*.iml
+*.ipr
+*.iws
 
 # OS files
 .DS_Store
@@ -38,6 +85,8 @@ Thumbs.db
 # Logs
 logs/
 *.log
+application.log
+werewolf.log
 
 # Runtime data
 pids/
@@ -104,3 +153,32 @@ jspm_packages/
 # Temporary folders
 tmp/
 temp/
+
+# Game specific files
+game-saves/
+*.save
+*.game
+*.replay
+
+# Backup files
+*.bak
+*.backup
+*.old
+
+# Test files
+test-results/
+test-output/
+*.test.log
+
+# Performance files
+*.hprof
+*.dump
+
+# Security files
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+keystore.jks
+truststore.jks
