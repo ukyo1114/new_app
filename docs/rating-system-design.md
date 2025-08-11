@@ -94,6 +94,7 @@ Table users {
   rating int [not null, default: 1000, note: 'Eloレーティング（1000基準）']
   games_played int [not null, default: 0, note: '総ゲーム参加回数']
   wins int [not null, default: 0, note: '総勝利回数']
+  deleted_at timestamp [note: 'ソフトデリート日時']
   created_at timestamp [default: `now()`, note: '作成日時']
   updated_at timestamp [default: `now()`, note: '更新日時']
   

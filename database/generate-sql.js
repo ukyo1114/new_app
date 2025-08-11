@@ -46,7 +46,9 @@ try {
   console.log('\n🎉 SQL DDLの生成が完了しました！');
   console.log(`📁 ファイル: ${SQL_FILE}`);
   console.log('\n📊 生成されたスキーマには以下が含まれます:');
-  console.log('   - ユーザー管理（レーティングシステム含む）');
+  console.log(
+    '   - ユーザー管理（レーティングシステム含む、ソフトデリート対応）'
+  );
   console.log('   - チャンネル・ゲーム管理');
   console.log('   - メッセージシステム');
   console.log('   - 役職別戦績管理');

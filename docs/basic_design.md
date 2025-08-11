@@ -58,6 +58,7 @@
 - **返信機能**: メッセージへの返信をサポート（`parent_message_id`）
 - **役職別戦績**: 各ユーザーの役職別の戦績を追跡
 - **複合主キー**: 関連テーブルでの適切な複合主キーの使用
+- **ソフトデリート**: データの論理削除をサポート（`deleted_at`列）
 
 ### 3.1 ER図
 ```
@@ -126,6 +127,7 @@
 | rating | INT | NOT NULL, DEFAULT 1000 | Eloレーティング（1000基準） |
 | games_played | INT | NOT NULL, DEFAULT 0 | 総ゲーム参加回数 |
 | wins | INT | NOT NULL, DEFAULT 0 | 総勝利回数 |
+| deleted_at | TIMESTAMP | NULL | ソフトデリート日時 |
 | created_at | TIMESTAMP | DEFAULT now() | 作成日時 |
 | updated_at | TIMESTAMP | DEFAULT now() | 更新日時 |
 
@@ -209,6 +211,12 @@
 
 ## 4. フロントエンド設計
 
+### 4.0 設計方針
+- **状態管理**: Reduxの代わりにuseReducerとContext Providerを使用
+- **コンポーネント設計**: 関数型コンポーネントとReact Hooksを活用
+- **型安全性**: TypeScriptによる厳密な型定義
+- **パフォーマンス**: React.memo、useMemo、useCallbackの適切な使用
+
 ### 4.1 コンポーネント構成
 ```
 src/
@@ -247,10 +255,14 @@ src/
 │   ├── api.ts
 │   ├── authService.ts
 │   └── gameService.ts
-├── store/
-│   ├── authSlice.ts
-│   ├── gameSlice.ts
-│   └── store.ts
+├── providers/
+│   ├── AuthProvider.tsx
+│   ├── GameProvider.tsx
+│   └── LobbyProvider.tsx
+├── reducers/
+│   ├── authReducer.ts
+│   ├── gameReducer.ts
+│   └── lobbyReducer.ts
 └── types/
     ├── user.ts
     ├── game.ts
@@ -259,97 +271,176 @@ src/
 
 ### 4.2 状態管理設計
 ```typescript
-// Redux Store の構造
-interface RootState {
-  auth: {
-    user: User | null;
-    isAuthenticated: boolean;
-    loading: boolean;
-    error: string | null;
-  };
-  game: {
-    currentGame: Game | null;
-    gameState: GameState;
-    players: Player[];
-    chat: ChatMessage[];
-    loading: boolean;
-    error: string | null;
-  };
-  lobby: {
-    rooms: GameRoom[];
-    loading: boolean;
-    error: string | null;
-  };
+// useReducer + Context Provider による状態管理
+
+// 認証状態
+interface AuthState {
+  user: User | null;
+  isAuthenticated: boolean;
+  loading: boolean;
+  error: string | null;
 }
+
+// ゲーム状態
+interface GameState {
+  currentGame: Game | null;
+  gameState: GameState;
+  players: Player[];
+  chat: ChatMessage[];
+  loading: boolean;
+  error: string | null;
+}
+
+// ロビー状態
+interface LobbyState {
+  rooms: GameRoom[];
+  loading: boolean;
+  error: string | null;
+}
+
+// プロバイダー構成
+// - AuthProvider: 認証状態の管理
+// - GameProvider: ゲーム状態の管理
+// - LobbyProvider: ロビー状態の管理
 ```
 
 ## 5. バックエンド設計
 
 ### 5.1 パッケージ構成
+
+#### 5.1.1 ディレクトリ構成
 ```
 src/main/java/com/werewolf/
-├── WerewolfApplication.java
-├── config/
-│   ├── SecurityConfig.java
-│   ├── WebSocketConfig.java
-│   └── RedisConfig.java
-├── controller/
-│   ├── AuthController.java
-│   ├── GameController.java
-│   ├── UserController.java
-│   └── WebSocketController.java
-├── service/
-│   ├── AuthService.java
-│   ├── GameService.java
-│   ├── UserService.java
-│   └── WebSocketService.java
-├── repository/
-│   ├── UserRepository.java
-│   ├── GameRepository.java
-│   ├── GamePlayerRepository.java
-│   └── ChatMessageRepository.java
-├── model/
-│   ├── User.java
-│   ├── Game.java
-│   ├── GamePlayer.java
-│   └── ChatMessage.java
-├── dto/
-│   ├── LoginRequest.java
-│   ├── RegisterRequest.java
-│   ├── GameCreateRequest.java
-│   └── ChatMessageRequest.java
-└── security/
-    ├── JwtTokenProvider.java
-    └── UserDetailsServiceImpl.java
+├── WerewolfApplication.java          # Spring Boot メインクラス
+├── config/                           # 設定クラス群
+│   ├── SecurityConfig.java          # セキュリティ設定
+│   ├── WebSocketConfig.java         # WebSocket設定
+│   └── RedisConfig.java             # Redis接続設定
+├── controller/                       # REST API コントローラー群
+│   ├── AuthController.java          # 認証関連API
+│   ├── GameController.java          # ゲーム関連API
+│   ├── UserController.java          # ユーザー関連API
+│   └── WebSocketController.java     # WebSocket通信制御
+├── service/                          # ビジネスロジック層
+│   ├── AuthService.java             # 認証・認可処理
+│   ├── GameService.java             # ゲーム進行・管理処理
+│   ├── UserService.java             # ユーザー管理処理
+│   └── WebSocketService.java        # WebSocket通信処理
+├── repository/                       # データアクセス層
+│   ├── UserRepository.java          # ユーザーデータアクセス
+│   ├── GameRepository.java          # ゲームデータアクセス
+│   ├── GamePlayerRepository.java    # ゲーム参加者データアクセス
+│   └── ChatMessageRepository.java   # チャットメッセージデータアクセス
+├── model/                            # エンティティ（データベースモデル）
+│   ├── User.java                    # ユーザーエンティティ
+│   ├── Game.java                    # ゲームエンティティ
+│   ├── GamePlayer.java              # ゲーム参加者エンティティ
+│   └── ChatMessage.java             # チャットメッセージエンティティ
+├── dto/                              # データ転送オブジェクト
+│   ├── LoginRequest.java            # ログインリクエスト
+│   ├── RegisterRequest.java         # ユーザー登録リクエスト
+│   ├── GameCreateRequest.java       # ゲーム作成リクエスト
+│   └── ChatMessageRequest.java      # チャットメッセージリクエスト
+└── security/                         # セキュリティ関連クラス
+    ├── JwtTokenProvider.java        # JWTトークン生成・検証
+    └── UserDetailsServiceImpl.java  # ユーザー認証詳細実装
 ```
+
+#### 5.1.2 各ディレクトリの役割
+
+**config/**
+- アプリケーション全体の設定を管理
+- セキュリティ、WebSocket、Redis等の外部サービス設定
+- 環境別の設定値管理
+
+**controller/**
+- HTTPリクエストの受信とレスポンスの返却
+- クライアントからのAPI呼び出しを処理
+- リクエストのバリデーションとサービス層への委譲
+
+**service/**
+- ビジネスロジックの実装
+- 複数のリポジトリを組み合わせた複雑な処理
+- トランザクション管理とエラーハンドリング
+
+**repository/**
+- データベースへのアクセス処理
+- JPA/Hibernateを使用したデータ操作
+- クエリの最適化とパフォーマンス管理
+
+**model/**
+- データベーステーブルと1対1で対応するエンティティ
+- JPAアノテーションによるマッピング定義
+- データベースの制約とビジネスルールの反映
+
+**dto/**
+- クライアントとサーバー間のデータ転送
+- エンティティとは独立したデータ構造
+- バリデーションとセキュリティの考慮
+
+**security/**
+- 認証・認可の実装
+- JWTトークンの管理
+- ユーザーセッションの制御
 
 ### 5.2 API設計
 
-#### 5.2.1 認証API
+#### 5.2.1 認証・ユーザー管理API
+
+**ユーザー登録・認証フロー**
 ```
-POST /api/auth/register - ユーザー登録
-POST /api/auth/login    - ユーザーログイン
-POST /api/auth/logout   - ユーザーログアウト
-GET  /api/auth/profile  - プロフィール取得
-PUT  /api/auth/profile  - プロフィール更新
+POST /api/auth/register/email-request     - 登録用メールアドレス受付
+POST /api/auth/register/verify            - メールアドレス確認後ユーザー登録
+POST /api/auth/login                      - ユーザーログイン
+POST /api/auth/guest-login                - ゲストログイン
+POST /api/auth/logout                     - ユーザーログアウト
 ```
 
-#### 5.2.2 ゲームAPI
+**プロフィール・アカウント管理**
 ```
-GET    /api/games           - ゲーム一覧取得
-POST   /api/games           - ゲーム作成
-GET    /api/games/{id}      - ゲーム詳細取得
-POST   /api/games/{id}/join - ゲーム参加
-POST   /api/games/{id}/start - ゲーム開始
-POST   /api/games/{id}/vote - 投票
-POST   /api/games/{id}/action - 夜のアクション
+GET  /api/auth/profile                    - プロフィール取得
+PUT  /api/auth/profile                    - プロフィール変更
+POST /api/auth/email-change/request       - 変更メールアドレス受付
+POST /api/auth/email-change/verify        - 変更メールアドレス認証受付
+POST /api/auth/password-change/request    - パスワード変更受付
+POST /api/auth/password-reset/request     - パスワードリセット時のメールアドレス受付
+POST /api/auth/password-reset/verify      - パスワードリセット受付
 ```
 
-#### 5.2.3 ユーザーAPI
+**ユーザー管理**
 ```
 GET /api/users/{id}         - ユーザー情報取得
 GET /api/users/{id}/stats   - 統計情報取得
 GET /api/users/{id}/history - ゲーム履歴取得
+DELETE /api/users/{id}      - ユーザー削除（ソフトデリート）
+```
+
+#### 5.2.2 チャンネルAPI
+```
+GET    /api/channels                    - チャンネルリストの取得
+POST   /api/channels                    - チャンネルの作成
+GET    /api/channels/{id}              - チャンネル詳細取得
+PUT    /api/channels/{id}              - チャンネル設定の変更
+POST   /api/channels/{id}/join         - チャンネルへの参加
+POST   /api/channels/{id}/leave        - チャンネルからの退出
+GET    /api/channels/{id}/blocked-users - ブロックユーザーリストの取得
+POST   /api/channels/{id}/blocked-users - ブロックユーザーの追加
+DELETE /api/channels/{id}/blocked-users/{userId} - ブロックユーザーの削除
+DELETE /api/channels/{id}              - チャンネル削除（ソフトデリート）
+```
+
+#### 5.2.3 ゲームAPI
+```
+GET    /api/games                    - ゲーム一覧取得
+POST   /api/games                    - ゲーム作成
+GET    /api/games/{id}              - ゲーム詳細取得
+POST   /api/games/{id}/join         - ゲーム参加
+GET    /api/games/{id}/players      - プレイヤー状態の取得
+POST   /api/games/{id}/actions      - 投票・占いや襲撃等の各アクション受付
+GET    /api/games/{id}/history      - 投票結果などの各履歴取得
+GET    /api/games/spectatable       - 観戦できるゲームリストの取得
+GET    /api/games/{id}/results      - ゲーム結果・成績取得
+GET    /api/users/{id}/game-stats   - ユーザーのゲーム成績詳細取得
 ```
 
 ### 5.3 WebSocket設計
